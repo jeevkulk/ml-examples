@@ -1,0 +1,8 @@
+# Python packaging output
+/build/
+/dist/
+*.egg-info/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
