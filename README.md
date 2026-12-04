@@ -5,19 +5,40 @@ supervised example currently includes a command-line email spam classifier.
 
 ## Spam classifier
 
-The classifier uses a supervised Multinomial Naive Bayes model. It lowercases
-email text, tokenizes it into words, and learns word frequencies from labeled
-messages. At prediction time it compares the ham and spam class scores using
-the learned word frequencies and Laplace smoothing.
+Scikit-learn is the default implementation. It uses a
+`CountVectorizer` and `MultinomialNB` pipeline to learn word frequencies from
+labeled messages.
+
+The original standard-library implementation remains available for comparison
+through `--implementation custom`. It lowercases email text, tokenizes it into
+words, and compares ham and spam class scores using Laplace smoothing.
 
 Training evaluates the model on a stratified holdout set and prints accuracy,
 spam precision, spam recall, spam F1, and confusion counts. It then trains a
-final model on all provided messages and saves it as JSON.
+final model on all provided messages and saves it.
+
+## Workflow
+
+```mermaid
+flowchart LR
+    CSV[Labeled email CSV] --> Load[Load and validate data]
+    Load --> Split[Stratified train/test split]
+    Split --> EvalTrain[Train evaluation model]
+    EvalTrain --> Evaluate[Predict test messages]
+    Evaluate --> Metrics[Print accuracy and spam metrics]
+    Split --> FinalTrain[Train final model on all messages]
+    FinalTrain --> Model[(models/spam_model.joblib)]
+    Model --> LoadModel[Load saved model]
+    Email[Email text] --> Vectorize[Vectorize text]
+    Vectorize --> Predict[Scikit-learn Naive Bayes]
+    Predict --> LoadModel
+    LoadModel --> Result[Spam or Not spam]
+```
 
 ## Requirements and installation
 
-Python 3.9 or newer is required. The classifier uses only the Python standard
-library at runtime. From this directory, install the package with:
+Python 3.9 or newer is required. The scikit-learn implementation requires
+scikit-learn, which is installed automatically with the package:
 
 ```bash
 python -m pip install .
@@ -33,7 +54,7 @@ python supervised_learning/spam_classifier.py --help
 ## Training data
 
 The example dataset is
-[`supervised_learning/training_emails.csv`](supervised_learning/training_emails.csv).
+[`data/training_emails.csv`](data/training_emails.csv).
 It has `text` and `label` columns, with `ham` or `spam` labels. The examples are
 synthetic and intended to demonstrate the workflow; use a larger, representative
 labeled dataset for meaningful real-world results.
@@ -56,38 +77,46 @@ text,label
 
 Run these commands from this directory after installation.
 
-Train and evaluate with the included data:
+Train and evaluate with the scikit-learn implementation and included data:
 
 ```bash
-spam-classifier train --data supervised_learning/training_emails.csv
+spam-classifier train --data data/training_emails.csv
 ```
 
-The default model path is `spam_model.json` in the current working directory.
-Choose an explicit path if you want to keep the model elsewhere:
-
-```bash
-spam-classifier train \
-  --data supervised_learning/training_emails.csv \
-  --model models/spam_model.json
-```
-
-Train from a CSV with different column names:
+The default scikit-learn model path is `models/spam_model.joblib`.
+Choose another filename under `models/` if you want to keep multiple models:
 
 ```bash
 spam-classifier train \
-  --data emails.csv \
-  --text-column message \
-  --label-column category \
-  --test-size 0.2 \
-  --seed 42 \
-  --alpha 1.0 \
+  --data data/training_emails.csv \
+  --model models/spam_model.joblib
+```
+
+Train with the original standard-library implementation:
+
+```bash
+spam-classifier train \
+  --data data/training_emails.csv \
+  --implementation custom \
   --model models/spam_model.json
 ```
+
+The custom implementation uses `models/spam_model.json` by default.
 
 Classify an email using the same model path used during training:
 
 ```bash
 spam-classifier predict \
+  --model models/spam_model.joblib \
+  --text "Claim your free prize now"
+```
+
+Use `--implementation custom` with a JSON model to compare the original
+implementation:
+
+```bash
+spam-classifier predict \
+  --implementation custom \
   --model models/spam_model.json \
   --text "Claim your free prize now"
 ```

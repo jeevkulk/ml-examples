@@ -5,4 +5,9 @@
 
 # Python bytecode
 __pycache__/
+*.pyc
 *.py[cod]
+
+# Generated classifier models
+/models/
+*.joblib

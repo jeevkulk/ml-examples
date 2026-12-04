@@ -5,16 +5,20 @@ from pathlib import Path
 from supervised_learning.spam_classifier import (
     load_dataset,
     load_model,
+    load_sklearn_model,
     predict,
+    predict_sklearn,
     save_model,
+    save_sklearn_model,
     stratified_split,
     train_model,
+    train_sklearn_model,
 )
 
 
 TRAINING_DATA = (
     Path(__file__).resolve().parents[1]
-    / "supervised_learning"
+    / "data"
     / "training_emails.csv"
 )
 
@@ -51,6 +55,20 @@ class SpamClassifierTests(unittest.TestCase):
 
         message = "Click here to claim your free prize"
         self.assertEqual(predict(loaded_model, message), predict(self.model, message))
+
+    def test_sklearn_model_saves_loads_and_predicts(self):
+        sklearn_model = train_sklearn_model(self.examples)
+
+        with tempfile.TemporaryDirectory() as directory:
+            model_path = Path(directory) / "spam_model.joblib"
+            save_sklearn_model(sklearn_model, model_path)
+            loaded_model = load_sklearn_model(model_path)
+
+        message = "Claim your free cash prize now"
+        self.assertEqual(
+            predict_sklearn(loaded_model, message),
+            predict_sklearn(sklearn_model, message),
+        )
 
 
 if __name__ == "__main__":

@@ -256,7 +256,118 @@ def load_model(model_path: Path) -> Model:
     return model
 
 
+def train_sklearn_model(examples: List[EmailExample], alpha: float = 1.0):
+    from sklearn.feature_extraction.text import CountVectorizer
+    from sklearn.naive_bayes import MultinomialNB
+    from sklearn.pipeline import Pipeline
+
+    model = Pipeline(
+        [
+            ("vectorizer", CountVectorizer(lowercase=True)),
+            ("classifier", MultinomialNB(alpha=alpha)),
+        ]
+    )
+    model.fit(
+        [example["text"] for example in examples],
+        [example["label"] for example in examples],
+    )
+    return model
+
+
+def predict_sklearn(model, text: str) -> str:
+    return str(model.predict([text])[0])
+
+
+def save_sklearn_model(model, model_path: Path) -> None:
+    import joblib
+
+    model_path.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(model, model_path)
+
+
+def load_sklearn_model(model_path: Path):
+    import joblib
+
+    return joblib.load(model_path)
+
+
+def print_sklearn_metrics(actual: List[str], predicted: List[str]) -> None:
+    from sklearn.metrics import (
+        accuracy_score,
+        confusion_matrix,
+        f1_score,
+        precision_score,
+        recall_score,
+    )
+
+    print("Held-out evaluation:")
+    print("  Accuracy:         {:.3f}".format(accuracy_score(actual, predicted)))
+    print(
+        "  Spam precision:   {:.3f}".format(
+            precision_score(actual, predicted, pos_label="spam", zero_division=0)
+        )
+    )
+    print(
+        "  Spam recall:      {:.3f}".format(
+            recall_score(actual, predicted, pos_label="spam", zero_division=0)
+        )
+    )
+    print(
+        "  Spam F1:          {:.3f}".format(
+            f1_score(actual, predicted, pos_label="spam", zero_division=0)
+        )
+    )
+    print("  Confusion counts (actual rows; predicted ham, spam):")
+    matrix = confusion_matrix(actual, predicted, labels=list(CLASSES))
+    for label, counts in zip(CLASSES, matrix):
+        print("    {}: {}, {}".format(label, int(counts[0]), int(counts[1])))
+
+
+def run_sklearn_train(args: argparse.Namespace) -> None:
+    from sklearn.model_selection import train_test_split
+
+    examples = load_dataset(Path(args.data), args.text_column, args.label_column)
+    texts = [example["text"] for example in examples]
+    labels = [example["label"] for example in examples]
+
+    training_texts, testing_texts, training_labels, testing_labels = (
+        train_test_split(
+            texts,
+            labels,
+            test_size=args.test_size,
+            random_state=args.seed,
+            stratify=labels,
+        )
+    )
+    training_examples = [
+        {"text": text, "label": label}
+        for text, label in zip(training_texts, training_labels)
+    ]
+    evaluation_model = train_sklearn_model(training_examples, args.alpha)
+    predicted = [
+        predict_sklearn(evaluation_model, text) for text in testing_texts
+    ]
+    print_sklearn_metrics(testing_labels, predicted)
+
+    final_model = train_sklearn_model(examples, args.alpha)
+    model_path = Path(args.model or "models/spam_model.joblib")
+    save_sklearn_model(final_model, model_path)
+    print(
+        "Saved model trained on {} messages to {}.".format(
+            len(examples), model_path
+        )
+    )
+
+
 def run_train(args: argparse.Namespace) -> None:
+    if args.implementation == "sklearn":
+        run_sklearn_train(args)
+        return
+
+    run_custom_train(args)
+
+
+def run_custom_train(args: argparse.Namespace) -> None:
     examples = load_dataset(Path(args.data), args.text_column, args.label_column)
     training, testing = stratified_split(examples, args.test_size, args.seed)
     evaluation_model = train_model(training, args.alpha)
@@ -267,13 +378,30 @@ def run_train(args: argparse.Namespace) -> None:
     print_metrics(actual, predicted)
 
     final_model = train_model(examples, args.alpha)
-    save_model(final_model, Path(args.model))
-    print("Saved model trained on {} messages to {}.".format(len(examples), args.model))
+    model_path = Path(args.model or "models/spam_model.json")
+    save_model(final_model, model_path)
+    print(
+        "Saved model trained on {} messages to {}.".format(
+            len(examples), model_path
+        )
+    )
 
 
 def run_predict(args: argparse.Namespace) -> None:
-    model = load_model(Path(args.model))
-    label = predict(model, args.text)
+    model_path = Path(
+        args.model
+        or (
+            "models/spam_model.joblib"
+            if args.implementation == "sklearn"
+            else "models/spam_model.json"
+        )
+    )
+    if args.implementation == "sklearn":
+        model = load_sklearn_model(model_path)
+        label = predict_sklearn(model, args.text)
+    else:
+        model = load_model(model_path)
+        label = predict(model, args.text)
     print("Spam" if label == "spam" else "Not spam")
 
 
@@ -286,7 +414,15 @@ def build_parser() -> argparse.ArgumentParser:
     train_parser = subparsers.add_parser("train", help="train from a labeled CSV")
     train_parser.add_argument("--data", required=True, help="path to labeled CSV")
     train_parser.add_argument(
-        "--model", default="spam_model.json", help="output model JSON path"
+        "--model",
+        default=None,
+        help="output model path (default: models/spam_model.joblib or models/spam_model.json)",
+    )
+    train_parser.add_argument(
+        "--implementation",
+        choices=("sklearn", "custom"),
+        default="sklearn",
+        help="classifier implementation (default: sklearn)",
     )
     train_parser.add_argument(
         "--text-column", default="text", help="CSV column containing email text"
@@ -313,8 +449,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     predict_parser.add_argument(
         "--model",
-        default="spam_model.json",
-        help="saved model JSON path (default: spam_model.json in the current directory)",
+        default=None,
+        help="saved model path (default: models/spam_model.joblib or models/spam_model.json)",
+    )
+    predict_parser.add_argument(
+        "--implementation",
+        choices=("sklearn", "custom"),
+        default="sklearn",
+        help="classifier implementation (default: sklearn)",
     )
     predict_parser.add_argument("--text", required=True, help="email text to classify")
     predict_parser.set_defaults(handler=run_predict)
@@ -329,11 +471,23 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             parser.error("--test-size must be between 0 and 1.")
         if args.alpha <= 0:
             parser.error("--alpha must be greater than 0.")
-    elif not Path(args.model).is_file():
+    elif not Path(
+        args.model
+        or (
+            "models/spam_model.joblib"
+            if args.implementation == "sklearn"
+            else "models/spam_model.json"
+        )
+    ).is_file():
+        model_path = args.model or (
+            "models/spam_model.joblib"
+            if args.implementation == "sklearn"
+            else "models/spam_model.json"
+        )
         parser.error(
             "model file {!r} not found; train one first with '{} train "
             "--data <labeled-emails.csv> --model {}'.".format(
-                args.model, parser.prog, args.model
+                model_path, parser.prog, model_path
             )
         )
     args.handler(args)

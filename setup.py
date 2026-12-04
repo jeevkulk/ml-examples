@@ -14,7 +14,8 @@ setup(
             "unsupervised_learning.*",
         ]
     ),
-    package_data={"supervised_learning": ["training_emails.csv"]},
+    install_requires=["scikit-learn>=1.0"],
+    data_files=[("data", ["data/training_emails.csv"])],
     entry_points={
         "console_scripts": [
             "spam-classifier=supervised_learning.spam_classifier:main",
